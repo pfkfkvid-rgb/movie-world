@@ -33,6 +33,16 @@ jobs:
         with:
           gradle-version: "8.8"
 
+      - name: Verify TMDB token secret
+        env:
+          TMDB_SECRET: ${{ secrets.MOVIEWORLD_TMDB_TOKEN }}
+        run: |
+          if [ -z "${TMDB_SECRET//[[:space:]]/}" ]; then
+            echo "::warning::MOVIEWORLD_TMDB_TOKEN secret is empty or missing. Popular/search requests will show a missing-token notice."
+          else
+            echo "MOVIEWORLD_TMDB_TOKEN is configured (length=${#TMDB_SECRET})."
+          fi
+
       - name: Build debug APK
         env:
           ORG_GRADLE_PROJECT_MOVIEWORLD_TMDB_TOKEN: ${{ secrets.MOVIEWORLD_TMDB_TOKEN }}

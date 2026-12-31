@@ -4,6 +4,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val rawTmdbToken = providers.gradleProperty("MOVIEWORLD_TMDB_TOKEN").orNull ?: ""
+val escapedTmdbToken = rawTmdbToken
+    .trim()
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+
 android {
     namespace = "com.pfkfkvid.movieworld"
     compileSdk = 35
@@ -12,15 +18,12 @@ android {
         applicationId = "com.pfkfkvid.movieworld"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
-        // Put your TMDB Read Access Token in ~/.gradle/gradle.properties:
-        // MOVIEWORLD_TMDB_TOKEN=your_token
-        buildConfigField(
-            "String",
-            "TMDB_TOKEN",
-            "\"${providers.gradleProperty("MOVIEWORLD_TMDB_TOKEN").orNull ?: ""}\""
-        )
+        versionCode = 2
+        versionName = "2.0"
+
+        // Set MOVIEWORLD_TMDB_TOKEN in ~/.gradle/gradle.properties or GitHub Actions Secrets
+        buildConfigField("String", "TMDB_TOKEN", "\"$escapedTmdbToken\"")
+        buildConfigField("boolean", "HAS_TMDB_TOKEN", "${escapedTmdbToken.isNotBlank()}")
     }
 
     buildFeatures {
@@ -41,10 +44,9 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-ui:1.4.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
