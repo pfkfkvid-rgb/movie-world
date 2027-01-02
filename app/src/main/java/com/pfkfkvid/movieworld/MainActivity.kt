@@ -203,12 +203,10 @@ fun MovieWorldApp() {
         errorMessage = null
         suggestion = null
         isMissingToken = false
-        if (tab == HomeTab.LEGAL) {
+        // Free Movies and Dramas are separate pages that load their own lists.
+        if (tab == HomeTab.LEGAL || tab == HomeTab.DRAMAS) {
             loading = false
-            movies = LegalMoviesCatalog.movies
-                .map { it.copy(downloadOptions = it.downloadOptions.filter { o -> o.url != null }) }
-                .filter { TmdbRepository.passes(it, typeFilter, langFilter) }
-            if (movies.isEmpty()) errorMessage = "Is filter mein koi movie nahi."
+            movies = emptyList()
             return
         }
         loading = true
@@ -230,6 +228,11 @@ fun MovieWorldApp() {
         }
         focusManager.clearFocus()
         loadJob?.cancel()
+        if (activeTab == HomeTab.LEGAL || activeTab == HomeTab.DRAMAS) {
+            activeSearchTerm = term
+            loading = false
+            return
+        }
         activeSearchTerm = term
         loading = true
         errorMessage = null
@@ -455,11 +458,11 @@ fun MovieWorldApp() {
 
             // Category Filter Chips
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HomeTab.entries.forEach { tab ->
-                    val selected = activeSearchTerm == null && activeTab == tab
+                    val selected = activeTab == tab && (activeSearchTerm == null || tab == HomeTab.LEGAL || tab == HomeTab.DRAMAS)
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = if (selected) AccentCrimson else SurfaceCard,
@@ -528,7 +531,8 @@ fun MovieWorldApp() {
                 activeSearchTerm != null -> "Results for \"$activeSearchTerm\""
                 activeTab == HomeTab.TRENDING -> "Trending This Week"
                 activeTab == HomeTab.POPULAR -> "Popular Movies"
-                else -> "Free Legal Open Movies"
+                activeTab == HomeTab.DRAMAS -> "Drama Serials"
+                else -> "Free Movies"
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -557,6 +561,8 @@ fun MovieWorldApp() {
 
             // Content Area
             when {
+                activeTab == HomeTab.LEGAL -> FreePage(Modifier.weight(1f), activeSearchTerm, tv = false)
+                activeTab == HomeTab.DRAMAS -> DramasPage(Modifier.weight(1f), activeSearchTerm)
                 loading -> {
                     Box(
                         modifier = Modifier
@@ -622,7 +628,7 @@ fun MovieWorldApp() {
                                             border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.7f)),
                                             shape = RoundedCornerShape(12.dp)
                                         ) {
-                                            Text("Free Legal", color = AccentGreen, fontWeight = FontWeight.Bold)
+                                            Text("Free Movies", color = AccentGreen, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }

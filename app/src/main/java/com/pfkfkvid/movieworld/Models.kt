@@ -37,7 +37,8 @@ data class Movie(
 enum class HomeTab(val label: String) {
     TRENDING("Trending"),
     POPULAR("Popular"),
-    LEGAL("Free Legal")
+    LEGAL("Free Movies"),
+    DRAMAS("Dramas")
 }
 
 sealed interface FetchResult {

@@ -77,6 +77,59 @@ object TmdbRepository {
         )
     }
 
+    private suspend fun getJson(path: String): JSONObject? = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder().url("$BASE_URL/$path")
+                .addHeader("Authorization", "Bearer ${BuildConfig.TMDB_TOKEN.trim()}").build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "TMDB HTTP ${response.code}")
+                    null
+                } else JSONObject(response.body?.string().orEmpty())
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "TMDB request failed: ${e.message}")
+            null
+        }
+    }
+
+    /** Drama serials for the Dramas page, one TMDb page at a time. */
+    suspend fun dramas(page: Int, lang: String, term: String?): List<Movie>? {
+        val path = if (term == null) {
+            "discover/tv?sort_by=popularity.desc&with_genres=18&with_original_language=$lang&page=$page"
+        } else {
+            "search/tv?query=${URLEncoder.encode(term, "UTF-8")}&page=$page"
+        }
+        val results = getJson(path)?.optJSONArray("results") ?: return null
+        return (0 until results.length()).map { i ->
+            val item = results.getJSONObject(i)
+            val poster = item.optString("poster_path")
+            Movie(
+                id = item.optInt("id"),
+                title = item.optString("name"),
+                overview = item.optString("overview"),
+                poster = if (poster.isBlank() || poster == "null") "" else "$POSTER_BASE$poster",
+                year = item.optString("first_air_date").take(4),
+                mediaType = MediaType.TV,
+                language = item.optString("original_language")
+            )
+        }
+    }
+
+    suspend fun seasons(tvId: Int): List<Int>? {
+        val seasons = getJson("tv/$tvId")?.optJSONArray("seasons") ?: return null
+        return (0 until seasons.length()).map { seasons.getJSONObject(it).optInt("season_number") }.filter { it > 0 }
+    }
+
+    /** Episode number to name. */
+    suspend fun episodes(tvId: Int, season: Int): List<Pair<Int, String>>? {
+        val list = getJson("tv/$tvId/season/$season")?.optJSONArray("episodes") ?: return null
+        return (0 until list.length()).map {
+            val e = list.getJSONObject(it)
+            e.optInt("episode_number") to e.optString("name")
+        }
+    }
+
     fun passes(movie: Movie, type: TypeFilter, lang: LangFilter?): Boolean =
         (type == TypeFilter.ALL ||
             (type == TypeFilter.MOVIES && movie.mediaType == MediaType.MOVIE) ||

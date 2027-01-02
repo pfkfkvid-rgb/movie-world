@@ -1,0 +1,247 @@
+package com.pfkfkvid.movieworld
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+
+private data class Poster(val key: String, val title: String, val year: String, val image: String)
+
+/** Poster grid that asks for the next page when the user scrolls to the end. */
+@Composable
+private fun <T> EndlessGrid(
+    modifier: Modifier,
+    resetKey: Any,
+    load: suspend (Int) -> List<T>?,
+    poster: (T) -> Poster,
+    onClick: (T) -> Unit
+) {
+    key(resetKey) {
+        val items = remember { mutableStateListOf<T>() }
+        var page by remember { mutableStateOf(1) }
+        var attempt by remember { mutableStateOf(0) }
+        var finished by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+
+        LaunchedEffect(page, attempt) {
+            failed = false
+            val next = load(page)
+            if (next == null) {
+                failed = true
+            } else {
+                val known = items.map { poster(it).key }.toHashSet()
+                items.addAll(next.filter { poster(it).key !in known })
+                if (next.isEmpty()) finished = true
+            }
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 20.dp)
+        ) {
+            items(items, key = { poster(it).key }) { item ->
+                val p = poster(item)
+                Card(Modifier.clickable { onClick(item) }) {
+                    AsyncImage(
+                        model = p.image,
+                        contentDescription = p.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                    )
+                    Column(Modifier.padding(8.dp)) {
+                        Text(p.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.year, fontSize = 11.sp)
+                    }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                when {
+                    failed -> TextButton(onClick = { attempt++ }) { Text("Could not load. Tap to retry") }
+                    finished -> Text(if (items.isEmpty()) "Nothing found." else "End of list.")
+                    else -> {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        // Composed only when scrolled into view.
+                        val size = items.size
+                        LaunchedEffect(size) { if (size > 0 && size >= page) page++ }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FreePage(modifier: Modifier, term: String?, tv: Boolean) {
+    var open by remember { mutableStateOf<FreeTitle?>(null) }
+    EndlessGrid(
+        modifier, "$term|$tv",
+        load = { ArchiveRepository.page(it, term, tv) },
+        poster = { Poster(it.identifier, it.title, it.year, it.poster) },
+        onClick = { open = it }
+    )
+    open?.let { FreeDialog(it) { open = null } }
+}
+
+@Composable
+private fun FreeDialog(title: FreeTitle, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var files by remember { mutableStateOf<List<FreeFile>?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var season by remember { mutableStateOf<Int?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(title.identifier) {
+        files = ArchiveRepository.files(title.identifier)
+        season = files?.firstNotNullOfOrNull { it.season }
+        loading = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+        title = { Text(title.title, maxLines = 2) },
+        text = {
+            val all = files
+            Column {
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (all == null) Text("Could not load files. Check your internet.")
+                else if (all.isEmpty()) Text("No playable file for this title.")
+                message?.let { Text(it) }
+                val seasons = all.orEmpty().mapNotNull { it.season }.distinct()
+                if (seasons.isNotEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        seasons.forEach { n ->
+                            FilterChip(selected = season == n, onClick = { season = n }, label = { Text("Season $n") })
+                            Spacer(Modifier.width(6.dp))
+                        }
+                    }
+                }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(all.orEmpty().filter { seasons.isEmpty() || it.season == season || it.season == null }) { f ->
+                        Column(Modifier.padding(vertical = 4.dp)) {
+                            Text(f.episode?.let { "Episode $it" } ?: f.name, fontSize = 13.sp, maxLines = 2)
+                            Text("${f.quality} · ${formatBytes(f.size)}", fontSize = 11.sp)
+                            Row {
+                                TextButton(onClick = { PlayerActivity.open(context, f.url, title.title) }) { Text("Play") }
+                                TextButton(onClick = {
+                                    val name = if (f.episode != null) "${title.title} - S${f.season} E${f.episode}" else title.title
+                                    message = if (Downloads.add(name, f.quality, f.url)) "Added to Downloads" else "Already in Downloads"
+                                }) { Text("Download") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    )
+}
+
+/** Drama serials on their own page: all serials (with seasons) or free classic TV. */
+@Composable
+fun DramasPage(modifier: Modifier, term: String?) {
+    var free by remember { mutableStateOf(false) }
+    var lang by remember { mutableStateOf("ur") }
+    var open by remember { mutableStateOf<Movie?>(null) }
+
+    open?.let { show ->
+        BackHandler { open = null }
+        SeriesPage(modifier, show) { open = null }
+        return
+    }
+    Column(modifier) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !free && lang == "ur", onClick = { free = false; lang = "ur" }, label = { Text("Urdu") })
+            FilterChip(selected = !free && lang == "en", onClick = { free = false; lang = "en" }, label = { Text("English") })
+            FilterChip(selected = free, onClick = { free = true }, label = { Text("Free Classic TV") })
+        }
+        if (free) {
+            FreePage(Modifier.weight(1f), term, tv = true)
+        } else {
+            EndlessGrid(
+                Modifier.weight(1f), "$term|$lang",
+                load = { TmdbRepository.dramas(it, lang, term) },
+                poster = { Poster(it.key, it.title, it.year, it.poster) },
+                onClick = { open = it }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeriesPage(modifier: Modifier, show: Movie, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var seasons by remember { mutableStateOf<List<Int>?>(null) }
+    var season by remember { mutableStateOf(1) }
+    var episodes by remember { mutableStateOf<List<Pair<Int, String>>?>(null) }
+    var sources by remember { mutableStateOf<List<DownloadOption>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(show.id) {
+        val result = SourceResolver.resolveDownloadSources(show.id, MediaType.TV)
+        if (result is SourceResult.Found) sources = result.options
+        seasons = TmdbRepository.seasons(show.id)
+        season = seasons?.firstOrNull() ?: 1
+    }
+    LaunchedEffect(show.id, season) {
+        loading = true
+        episodes = TmdbRepository.episodes(show.id, season)
+        loading = false
+    }
+
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            TextButton(onClick = onBack) { Text("Back to Dramas") }
+            Text(show.title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(show.overview, fontSize = 12.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                seasons.orEmpty().forEach { n ->
+                    FilterChip(selected = season == n, onClick = { season = n }, label = { Text("Season $n") })
+                    Spacer(Modifier.width(6.dp))
+                }
+            }
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (episodes == null) Text("Episode list is not available.")
+        }
+        items(episodes.orEmpty()) { (number, name) ->
+            val label = "S$season E$number"
+            val files = sources.filter { it.episodeLabel?.substringBefore(" ·") == label }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp)) {
+                    Text("Episode $number · $name", fontSize = 13.sp)
+                    if (files.isEmpty()) Text("Info only", fontSize = 11.sp)
+                    files.forEach { option ->
+                        val url = option.url ?: return@forEach
+                        Row {
+                            TextButton(onClick = { PlayerActivity.open(context, url, "${show.title} $label") }) {
+                                Text("Play ${option.quality}")
+                            }
+                            TextButton(onClick = { Downloads.add("${show.title} - $label", option.quality, url) }) {
+                                Text("Download")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
