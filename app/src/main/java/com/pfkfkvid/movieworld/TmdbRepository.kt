@@ -117,10 +117,11 @@ object TmdbRepository {
     }
 
     /** Movies of one language released 2002-2020, one TMDb page at a time. */
-    suspend fun movies(page: Int, lang: String): List<Movie>? {
+    suspend fun movies(page: Int, lang: String, cartoons: Boolean = false): List<Movie>? {
+        val genre = if (cartoons) "&with_genres=16" else ""
         val results = getJson(
             "discover/movie?with_original_language=$lang&primary_release_date.gte=2002-01-01" +
-                "&primary_release_date.lte=2020-12-31&sort_by=popularity.desc&include_adult=false&page=$page"
+                "&primary_release_date.lte=2020-12-31&sort_by=popularity.desc&include_adult=false&page=$page$genre"
         )?.optJSONArray("results") ?: return null
         return (0 until results.length()).map { i ->
             val item = results.getJSONObject(i)

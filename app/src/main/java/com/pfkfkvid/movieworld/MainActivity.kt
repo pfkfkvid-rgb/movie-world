@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -82,6 +84,7 @@ fun MovieWorldApp() {
     var series by remember { mutableStateOf(false) }
     var language by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
+    var cartoons by remember { mutableStateOf(false) }
 
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -119,13 +122,17 @@ fun MovieWorldApp() {
                     Tab(selected = !series, onClick = { series = false }, text = { Text("Movies") })
                     Tab(selected = series, onClick = { series = true }, text = { Text("Series") })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(null to "All", "ur" to "Urdu", "en" to "English").forEach { (code, label) ->
                         FilterChip(selected = language == code, onClick = { language = code },
                             label = { Text(label, maxLines = 1, softWrap = false) })
                     }
+                    if (!series) {
+                        FilterChip(selected = cartoons, onClick = { cartoons = !cartoons },
+                            label = { Text("Cartoons", maxLines = 1, softWrap = false) })
+                    }
                 }
-                CatalogList(Modifier.weight(1f), series, language, query.trim())
+                CatalogList(Modifier.weight(1f), series, language, cartoons && !series, query.trim()) { query = it }
             }
         }
     }
