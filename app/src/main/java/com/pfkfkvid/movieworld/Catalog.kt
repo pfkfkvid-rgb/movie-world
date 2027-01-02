@@ -3,6 +3,8 @@ package com.pfkfkvid.movieworld
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
@@ -96,10 +98,12 @@ private fun CatalogCard(movie: Movie, onDownload: () -> Unit) {
                 }
             }
             if (movie.mediaType == MediaType.MOVIE) {
-                DownloadControl(movie.title, episodes[null].orEmpty(), onDownload)
+                if (movie.hasDownloadableFile) DownloadControl(movie.title, episodes[null].orEmpty(), onDownload)
+                else CopyLinkButton(movie.copyUrl)
             } else {
+                if (!movie.hasDownloadableFile) CopyLinkButton(movie.copyUrl)
                 val selected = season ?: seasons.firstOrNull()
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     seasons.forEach { s ->
                         FilterChip(selected = selected == s, onClick = { season = s },
                             label = { Text("Season ${s.removePrefix("S")}") })
@@ -114,6 +118,19 @@ private fun CatalogCard(movie: Movie, onDownload: () -> Unit) {
             }
         }
     }
+}
+
+/** For items that only have a reference link: copies it, never starts a download. */
+@Composable
+private fun CopyLinkButton(url: String?) {
+    if (url == null) return
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    Button(
+        onClick = { clipboard.setText(AnnotatedString(url)); copied = true },
+        modifier = Modifier.fillMaxWidth().height(50.dp)
+    ) { Text("Copy Link", maxLines = 1, softWrap = false) }
+    if (copied) Text("Link copied", fontSize = 12.sp)
 }
 
 /** Quality choice, the Copy & Download button and the live tracker attached under it. */

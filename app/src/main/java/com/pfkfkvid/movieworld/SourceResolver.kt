@@ -59,7 +59,8 @@ object SourceResolver {
             mediaType = if (item.optString("type") == "tv") MediaType.TV else MediaType.MOVIE,
             language = item.optString("language"),
             licenseNote = item.optString("licenseNote").ifBlank { null },
-            downloadOptions = parseOptions(item)
+            downloadOptions = parseOptions(item),
+            copyUrl = item.optString("copyUrl").trim().takeIf { it.startsWith("https://") }
         )
     }
 
@@ -84,7 +85,7 @@ object SourceResolver {
     }
 
     /** Catalog entries that can be shown even when TMDb did not return them. */
-    fun catalog(): List<Movie> = local.values.filter { it.hasDownloadableFile }
+    fun catalog(): List<Movie> = local.values.filter { it.hasDownloadableFile || it.copyUrl != null }
 
     /** Instant lookup without network: local file first, then the built-in open films. */
     fun localSources(tmdbId: Int, type: MediaType, title: String, year: String): List<DownloadOption> {

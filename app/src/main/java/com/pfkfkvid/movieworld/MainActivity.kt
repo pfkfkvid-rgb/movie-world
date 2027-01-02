@@ -96,7 +96,7 @@ fun MovieWorldApp() {
         Scaffold(containerColor = BgDeep) { padding ->
             Column(Modifier.fillMaxSize().background(BgDeep).padding(padding).padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { scope.launch { drawer.open() } }) { Text("Downloads") }
+                    TextButton(onClick = { scope.launch { drawer.open() } }) { Text("Downloads", maxLines = 1, softWrap = false) }
                     Text("MOVIE WORLD", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Black)
                 }
                 OutlinedTextField(
@@ -114,7 +114,8 @@ fun MovieWorldApp() {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(null to "All", "ur" to "Urdu", "en" to "English").forEach { (code, label) ->
-                        FilterChip(selected = language == code, onClick = { language = code }, label = { Text(label) })
+                        FilterChip(selected = language == code, onClick = { language = code },
+                            label = { Text(label, maxLines = 1, softWrap = false) })
                     }
                 }
                 CatalogList(Modifier.weight(1f), series, language, query.trim())

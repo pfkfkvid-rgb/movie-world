@@ -25,7 +25,8 @@ data class Movie(
     val licenseNote: String? = null,
     val downloadOptions: List<DownloadOption> = emptyList(),
     val mediaType: MediaType = MediaType.MOVIE,
-    val language: String = "en"
+    val language: String = "en",
+    val copyUrl: String? = null
 ) {
     val key: String
         get() = "${mediaType.api}_$id"
