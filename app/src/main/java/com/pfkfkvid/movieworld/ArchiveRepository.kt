@@ -16,8 +16,8 @@ data class FreeTitle(val identifier: String, val title: String, val year: String
 data class FreeFile(val season: Int?, val episode: Int?, val name: String, val quality: String, val size: Long, val url: String)
 
 /**
- * Free films and classic TV from Internet Archive. Only items marked public domain or Creative Commons, or released before
- * 1932, are listed. The marks come from uploaders, so they are not a legal guarantee.
+ * Free films and cartoons (2002-2020) from Internet Archive, marked public domain or Creative Commons.
+ * The marks come from uploaders, so they are not a legal guarantee.
  */
 object ArchiveRepository {
     private const val TAG = "MovieWorld"
@@ -35,10 +35,9 @@ object ArchiveRepository {
         }
 
     /** One page, most downloaded first. Returns null on a network error. */
-    suspend fun page(page: Int, term: String?, tv: Boolean): List<FreeTitle>? = withContext(Dispatchers.IO) {
-        val collection = if (tv) "classic_tv" else "feature_films"
-        val open = "licenseurl:(*publicdomain* OR *creativecommons*)"
-        val rights = if (tv) open else "($open OR year:[1890 TO 1931])"
+    suspend fun page(page: Int, term: String?, cartoons: Boolean): List<FreeTitle>? = withContext(Dispatchers.IO) {
+        val collection = if (cartoons) "animationandcartoons" else "feature_films"
+        val rights = "licenseurl:(*publicdomain* OR *creativecommons*) AND year:[2002 TO 2020]"
         val words = term.orEmpty().replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), " ").trim()
         val query = "collection:($collection) AND mediatype:(movies) AND $rights" +
             if (words.isEmpty()) "" else " AND title:($words)"

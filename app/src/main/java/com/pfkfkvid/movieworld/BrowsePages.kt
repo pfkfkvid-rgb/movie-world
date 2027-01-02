@@ -31,7 +31,8 @@ private fun <T> EndlessGrid(
     resetKey: Any,
     load: suspend (Int) -> List<T>?,
     poster: (T) -> Poster,
-    onClick: (T) -> Unit
+    onClick: (T) -> Unit,
+    action: (T) -> String
 ) {
     key(resetKey) {
         val items = remember { mutableStateListOf<T>() }
@@ -74,6 +75,10 @@ private fun <T> EndlessGrid(
                     Column(Modifier.padding(8.dp)) {
                         Text(p.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(p.year, fontSize = 11.sp)
+                        Button(
+                            onClick = { onClick(item) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(action(item)) }
                     }
                 }
             }
@@ -94,16 +99,27 @@ private fun <T> EndlessGrid(
 }
 
 @Composable
-fun FreePage(modifier: Modifier, term: String?, tv: Boolean) {
+fun FreePage(modifier: Modifier, term: String?, cartoons: Boolean) {
     var open by remember { mutableStateOf<FreeTitle?>(null) }
     EndlessGrid(
-        modifier, "$term|$tv",
-        load = { ArchiveRepository.page(it, term, tv) },
+        modifier, "$term|$cartoons",
+        load = { page ->
+            val online = ArchiveRepository.page(page, term, cartoons)
+            // The three built-in open cartoons lead the Cartoons list.
+            if (cartoons && term == null && page == 1 && online != null) builtInCartoons + online else online
+        },
         poster = { Poster(it.identifier, it.title, it.year, it.poster) },
-        onClick = { open = it }
+        onClick = { open = it },
+        action = { "Download" }
     )
     open?.let { FreeDialog(it) { open = null } }
 }
+
+private val builtInCartoons = listOf(
+    FreeTitle("Sintel", "Sintel", "2010"),
+    FreeTitle("BigBuckBunny_124", "Big Buck Bunny", "2008"),
+    FreeTitle("ElephantsDream", "Elephants Dream", "2006")
+)
 
 @Composable
 private fun FreeDialog(title: FreeTitle, onClose: () -> Unit) {
@@ -159,12 +175,90 @@ private fun FreeDialog(title: FreeTitle, onClose: () -> Unit) {
     )
 }
 
-/** Drama serials on their own page: all serials (with seasons) or free classic TV. */
+/** Typo-tolerant search returns one page of matches. */
+private suspend fun searchPage(
+    page: Int,
+    term: String,
+    type: TypeFilter,
+    language: String,
+    onSuggestion: (String?) -> Unit
+): List<Movie>? {
+    if (page > 1) return emptyList()
+    val lang = LangFilter.entries.first { it.code == language }
+    val result = TmdbRepository.searchMovies(term, type, lang) as? FetchResult.Success ?: return null
+    onSuggestion(result.suggestion)
+    return result.movies.filter {
+        type != TypeFilter.MOVIES || (it.year.toIntOrNull() ?: 0) in 2002..2020
+    }
+}
+
 @Composable
-fun DramasPage(modifier: Modifier, term: String?) {
-    var free by remember { mutableStateOf(false) }
-    var lang by remember { mutableStateOf("ur") }
+fun MovieBrowser(modifier: Modifier, language: String, term: String?, onSearch: (String) -> Unit) {
     var open by remember { mutableStateOf<Movie?>(null) }
+    var suggestion by remember(term, language) { mutableStateOf<String?>(null) }
+    Column(modifier) {
+        suggestion?.let { SuggestionChip(onClick = { onSearch(it) }, label = { Text("Did you mean: $it?") }) }
+        EndlessGrid(
+            Modifier.weight(1f), "$term|$language",
+            load = { page ->
+                if (term == null) TmdbRepository.movies(page, language)
+                else searchPage(page, term, TypeFilter.MOVIES, language) { suggestion = it }
+            },
+            poster = { Poster(it.key, it.title, it.year, it.poster) },
+            onClick = { open = it },
+            action = { if (it.hasDownloadableFile) "Download" else "Details" }
+        )
+    }
+    open?.let { MovieDialog(it) { open = null } }
+}
+
+@Composable
+private fun MovieDialog(movie: Movie, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var options by remember { mutableStateOf(movie.downloadOptions) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(movie.key) {
+        if (options.isEmpty()) {
+            when (val r = SourceResolver.resolveDownloadSources(movie.id, movie.mediaType, movie.title, movie.year)) {
+                is SourceResult.Found -> options = r.options
+                SourceResult.Missing -> message = "Info only: no download link for this movie."
+                is SourceResult.AuthError -> message = "Source server refused access (HTTP ${r.code})."
+                is SourceResult.Error -> message = r.message
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+        title = { Text(movie.title, maxLines = 2) },
+        text = {
+            Column {
+                Text(movie.overview, fontSize = 12.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                message?.let { Text(it, fontSize = 12.sp) }
+                options.forEach { option ->
+                    val url = option.url ?: return@forEach
+                    Row {
+                        TextButton(onClick = { PlayerActivity.open(context, url, movie.title) }) {
+                            Text("Play ${option.quality}")
+                        }
+                        TextButton(onClick = {
+                            message = if (Downloads.add(movie.title, option.quality, url)) "Added to Downloads"
+                            else "Already in Downloads"
+                        }) { Text("Download") }
+                    }
+                }
+            }
+        }
+    )
+}
+
+/** Drama serials only, Urdu or English; tapping one shows its seasons. */
+@Composable
+fun SeriesBrowser(modifier: Modifier, language: String, term: String?, onSearch: (String) -> Unit) {
+    var open by remember(term, language) { mutableStateOf<Movie?>(null) }
+    var suggestion by remember(term, language) { mutableStateOf<String?>(null) }
 
     open?.let { show ->
         BackHandler { open = null }
@@ -172,21 +266,17 @@ fun DramasPage(modifier: Modifier, term: String?) {
         return
     }
     Column(modifier) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !free && lang == "ur", onClick = { free = false; lang = "ur" }, label = { Text("Urdu") })
-            FilterChip(selected = !free && lang == "en", onClick = { free = false; lang = "en" }, label = { Text("English") })
-            FilterChip(selected = free, onClick = { free = true }, label = { Text("Free Classic TV") })
-        }
-        if (free) {
-            FreePage(Modifier.weight(1f), term, tv = true)
-        } else {
-            EndlessGrid(
-                Modifier.weight(1f), "$term|$lang",
-                load = { TmdbRepository.dramas(it, lang, term) },
-                poster = { Poster(it.key, it.title, it.year, it.poster) },
-                onClick = { open = it }
-            )
-        }
+        suggestion?.let { SuggestionChip(onClick = { onSearch(it) }, label = { Text("Did you mean: $it?") }) }
+        EndlessGrid(
+            Modifier.weight(1f), "$term|$language",
+            load = { page ->
+                if (term == null) TmdbRepository.dramas(page, language, null)
+                else searchPage(page, term, TypeFilter.DRAMAS, language) { suggestion = it }
+            },
+            poster = { Poster(it.key, it.title, it.year, it.poster) },
+            onClick = { open = it },
+            action = { "Seasons" }
+        )
     }
 }
 
@@ -213,7 +303,7 @@ private fun SeriesPage(modifier: Modifier, show: Movie, onBack: () -> Unit) {
 
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            TextButton(onClick = onBack) { Text("Back to Dramas") }
+            TextButton(onClick = onBack) { Text("Back to Series") }
             Text(show.title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(show.overview, fontSize = 12.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -221,6 +311,20 @@ private fun SeriesPage(modifier: Modifier, show: Movie, onBack: () -> Unit) {
                     FilterChip(selected = season == n, onClick = { season = n }, label = { Text("Season $n") })
                     Spacer(Modifier.width(6.dp))
                 }
+            }
+            // Download button for the selected season, directly under it.
+            val seasonFiles = sources.filter { it.episodeLabel?.startsWith("S$season E") == true }
+                .distinctBy { it.episodeLabel?.substringBefore(" ·") }
+            Button(
+                onClick = {
+                    seasonFiles.forEach { o ->
+                        o.url?.let { Downloads.add("${show.title} - ${o.episodeLabel}", o.quality, it) }
+                    }
+                },
+                enabled = seasonFiles.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (seasonFiles.isEmpty()) "Season $season: no download link" else "Download Season $season")
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             else if (episodes == null) Text("Episode list is not available.")

@@ -8,6 +8,10 @@ data class DownloadOption(
     val episodeLabel: String? = null
 )
 
+enum class Section(val label: String, val language: String?) {
+    URDU("Urdu", "ur"), ENGLISH("English", "en"), CARTOONS("Cartoons", null), DOWNLOADS("Downloadable", null)
+}
+
 enum class MediaType(val api: String) { MOVIE("movie"), TV("tv") }
 
 enum class TypeFilter(val label: String) { ALL("All"), MOVIES("Movies"), DRAMAS("Drama Serials") }

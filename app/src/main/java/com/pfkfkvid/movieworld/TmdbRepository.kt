@@ -116,6 +116,30 @@ object TmdbRepository {
         }
     }
 
+    /** Movies of one language released 2002-2020, one TMDb page at a time. */
+    suspend fun movies(page: Int, lang: String): List<Movie>? {
+        val results = getJson(
+            "discover/movie?with_original_language=$lang&primary_release_date.gte=2002-01-01" +
+                "&primary_release_date.lte=2020-12-31&sort_by=popularity.desc&include_adult=false&page=$page"
+        )?.optJSONArray("results") ?: return null
+        return (0 until results.length()).map { i ->
+            val item = results.getJSONObject(i)
+            val id = item.optInt("id")
+            val title = item.optString("title")
+            val year = item.optString("release_date").take(4)
+            val poster = item.optString("poster_path")
+            Movie(
+                id = id,
+                title = title,
+                overview = item.optString("overview"),
+                poster = if (poster.isBlank() || poster == "null") "" else "$POSTER_BASE$poster",
+                year = year,
+                language = lang,
+                downloadOptions = SourceResolver.localSources(id, MediaType.MOVIE, title, year)
+            )
+        }
+    }
+
     suspend fun seasons(tvId: Int): List<Int>? {
         val seasons = getJson("tv/$tvId")?.optJSONArray("seasons") ?: return null
         return (0 until seasons.length()).map { seasons.getJSONObject(it).optInt("season_number") }.filter { it > 0 }
