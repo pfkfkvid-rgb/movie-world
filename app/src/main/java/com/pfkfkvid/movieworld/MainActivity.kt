@@ -55,6 +55,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         SourceResolver.init(applicationContext)
         Downloads.init(applicationContext)
+        coil.Coil.setImageLoader(
+            coil.ImageLoader.Builder(applicationContext).okHttpClient {
+                okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+                    chain.proceed(chain.request().newBuilder().header("User-Agent", Downloads.USER_AGENT).build())
+                }.build()
+            }.build()
+        )
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0B0D14")),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0B0D14"))

@@ -59,6 +59,131 @@
         "480p": "https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4",
         "720p": "https://archive.org/download/ElephantsDream/ed_hd_512kb.mp4"
       }
+    },
+    {
+      "tmdbId": -2001,
+      "type": "movie",
+      "title": "Spring",
+      "year": "2019",
+      "language": "none",
+      "poster": "https://commons.wikimedia.org/wiki/Special:FilePath/Spring_-_Blender_Open_Movie.webm?width=320",
+      "licenseNote": "Blender, CC BY 4.0 \u00b7 78 MB",
+      "sources": {
+        "1080p": "https://commons.wikimedia.org/wiki/Special:FilePath/Spring_-_Blender_Open_Movie.webm"
+      }
+    },
+    {
+      "tmdbId": -2002,
+      "type": "movie",
+      "title": "Coffee Run",
+      "year": "2020",
+      "language": "none",
+      "poster": "https://commons.wikimedia.org/wiki/Special:FilePath/Coffee_Run_-_Blender_Open_Movie-full_movie.webm?width=320",
+      "licenseNote": "Blender, CC BY 4.0 \u00b7 28 MB",
+      "sources": {
+        "1080p": "https://commons.wikimedia.org/wiki/Special:FilePath/Coffee_Run_-_Blender_Open_Movie-full_movie.webm"
+      }
+    },
+    {
+      "tmdbId": -2003,
+      "type": "movie",
+      "title": "Hero",
+      "year": "2018",
+      "language": "none",
+      "poster": "https://commons.wikimedia.org/wiki/Special:FilePath/HERO_-_Blender_Open_Movie-full_movie.webm?width=320",
+      "licenseNote": "Blender, CC BY 4.0 \u00b7 58 MB",
+      "sources": {
+        "1080p": "https://commons.wikimedia.org/wiki/Special:FilePath/HERO_-_Blender_Open_Movie-full_movie.webm"
+      }
+    },
+    {
+      "tmdbId": -2004,
+      "type": "movie",
+      "title": "The Daily Dweebs",
+      "year": "2017",
+      "language": "none",
+      "poster": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Daily_Dweebs_-_Blender_Open_Movie-full_movie.webm?width=320",
+      "licenseNote": "Blender, CC BY 4.0 \u00b7 141 MB",
+      "sources": {
+        "4K": "https://commons.wikimedia.org/wiki/Special:FilePath/The_Daily_Dweebs_-_Blender_Open_Movie-full_movie.webm"
+      }
+    },
+    {
+      "tmdbId": -2005,
+      "type": "movie",
+      "title": "Glass Half",
+      "year": "2015",
+      "language": "none",
+      "poster": "https://commons.wikimedia.org/wiki/Special:FilePath/Glass_Half_-_Blender_Open_Movie-full_movie.webm?width=320",
+      "licenseNote": "Blender, CC BY 4.0 \u00b7 167 MB",
+      "sources": {
+        "4K": "https://commons.wikimedia.org/wiki/Special:FilePath/Glass_Half_-_Blender_Open_Movie-full_movie.webm"
+      }
+    },
+    {
+      "tmdbId": -2006,
+      "type": "movie",
+      "title": "Cosmos Laundromat",
+      "year": "2015",
+      "language": "en",
+      "poster": "https://commons.wikimedia.org/wiki/Special:FilePath/Cosmos_Laundromat_-_First_Cycle_-_Official_Blender_Foundation_release.webm?width=320",
+      "licenseNote": "Blender, CC BY-SA 3.0 \u00b7 567 MB",
+      "sources": {
+        "1080p": "https://commons.wikimedia.org/wiki/Special:FilePath/Cosmos_Laundromat_-_First_Cycle_-_Official_Blender_Foundation_release.webm"
+      }
+    },
+    {
+      "tmdbId": -2007,
+      "type": "movie",
+      "title": "Tears of Steel",
+      "year": "2012",
+      "language": "en",
+      "poster": "https://commons.wikimedia.org/wiki/Special:FilePath/Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm?width=320",
+      "licenseNote": "Blender, CC BY 3.0",
+      "sources": {
+        "720p": "https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov"
+      }
+    },
+    {
+      "tmdbId": -2008,
+      "type": "movie",
+      "title": "Sita Sings the Blues",
+      "year": "2008",
+      "language": "en",
+      "poster": "https://archive.org/services/img/Sita_Sings_the_Blues",
+      "licenseNote": "Nina Paley, free licence \u00b7 full-length film",
+      "sources": {
+        "480p": "https://archive.org/download/Sita_Sings_the_Blues/Sita_Sings_the_Blues_480p_2150kbps.mp4",
+        "720p": "https://archive.org/download/Sita_Sings_the_Blues/Sita_Sings_the_Blues_720p.mp4",
+        "1080p": "https://archive.org/download/Sita_Sings_the_Blues/Sita_Sings_the_Blues_1080p.mp4"
+      }
+    },
+    {
+      "tmdbId": -3001,
+      "type": "tv",
+      "title": "Caminandes (short cartoon series)",
+      "year": "2013",
+      "language": "none",
+      "poster": "https://commons.wikimedia.org/wiki/Special:FilePath/Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm?width=320",
+      "licenseNote": "Blender, CC BY",
+      "episodes": [
+        {
+          "season": 1,
+          "episode": 2,
+          "title": "Gran Dillama",
+          "sources": {
+            "1080p": "https://commons.wikimedia.org/wiki/Special:FilePath/Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm"
+          }
+        },
+        {
+          "season": 1,
+          "episode": 3,
+          "title": "Llamigos",
+          "sources": {
+            "1080p": "https://commons.wikimedia.org/wiki/Special:FilePath/Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm"
+          }
+        }
+      ]
     }
   ]
 }

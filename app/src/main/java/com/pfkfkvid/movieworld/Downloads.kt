@@ -61,6 +61,7 @@ data class DownloadItem(
 /** Own downloader (Android's DownloadManager cannot pause or limit speed). All state changes happen on Main. */
 object Downloads {
     private const val TAG = "MovieWorld"
+    const val USER_AGENT = "MovieWorld/3.0 (https://github.com/pfkfkvid-rgb/movie-world)"
     val items = mutableStateListOf<DownloadItem>()
     val maxConcurrent = mutableStateOf(2)          // 0 = unlimited
     val speedLimit = mutableStateOf(0L)            // bytes per second for all downloads together, 0 = unlimited
@@ -73,6 +74,9 @@ object Downloads {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
+        }
         .build()
 
     private val prefs get() = app.getSharedPreferences("downloads", Context.MODE_PRIVATE)
@@ -135,9 +139,20 @@ object Downloads {
         if (items.any { it.url == url && it.status != DownloadStatus.FAILED }) return false
         val id = System.currentTimeMillis()
         val safe = title.replace(Regex("[^\\p{L}\\p{M}\\p{N}]+"), "_").trim('_').take(40).ifBlank { "Video" }
-        items.add(0, DownloadItem(id, title, quality, url, "${safe}_${quality}_$id.mp4"))
+        items.add(0, DownloadItem(id, title, quality, url, "${safe}_${quality}_$id.${extension(url)}"))
         schedule()
         return true
+    }
+
+    private fun extension(url: String): String =
+        Uri.parse(url).lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase()
+            .takeIf { it in listOf("mp4", "webm", "mkv", "mov", "m4v") } ?: "mp4"
+
+    private fun mimeType(fileName: String): String = when (fileName.substringAfterLast('.')) {
+        "webm" -> "video/webm"
+        "mkv" -> "video/x-matroska"
+        "mov" -> "video/quicktime"
+        else -> "video/mp4"
     }
 
     fun pause(id: Long) {
@@ -317,7 +332,7 @@ object Downloads {
             try {
                 val values = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                    put(MediaStore.Downloads.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Downloads.MIME_TYPE, mimeType(fileName))
                 }
                 val resolver = app.contentResolver
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)

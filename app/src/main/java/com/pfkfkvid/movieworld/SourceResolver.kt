@@ -24,7 +24,7 @@ sealed interface SourceResult {
  */
 object SourceResolver {
     private const val TAG = "MovieWorld"
-    private val QUALITIES = listOf("480p", "720p", "1080p")
+    private val QUALITIES = listOf("480p", "720p", "1080p", "4K")
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
