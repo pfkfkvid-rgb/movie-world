@@ -36,6 +36,7 @@ private fun <T> EndlessGrid(
     key(resetKey) {
         val items = remember { mutableStateListOf<T>() }
         var page by remember { mutableStateOf(1) }
+        var loadedPage by remember { mutableStateOf(0) }
         var attempt by remember { mutableStateOf(0) }
         var finished by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
@@ -47,8 +48,10 @@ private fun <T> EndlessGrid(
                 failed = true
             } else {
                 val known = items.map { poster(it).key }.toHashSet()
-                items.addAll(next.filter { poster(it).key !in known })
-                if (next.isEmpty()) finished = true
+                val fresh = next.filter { poster(it).key !in known }
+                items.addAll(fresh)
+                if (fresh.isEmpty()) finished = true
+                loadedPage = page
             }
         }
 
@@ -81,8 +84,8 @@ private fun <T> EndlessGrid(
                     else -> {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         // Composed only when scrolled into view.
-                        val size = items.size
-                        LaunchedEffect(size) { if (size > 0 && size >= page) page++ }
+                        // Move on only after the current page has arrived, so no page is skipped.
+                        LaunchedEffect(loadedPage) { if (loadedPage == page) page++ }
                     }
                 }
             }
