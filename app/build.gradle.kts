@@ -18,12 +18,15 @@ android {
         applicationId = "com.pfkfkvid.movieworld"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
 
         // Set MOVIEWORLD_TMDB_TOKEN in ~/.gradle/gradle.properties or GitHub Actions Secrets
         buildConfigField("String", "TMDB_TOKEN", "\"$escapedTmdbToken\"")
         buildConfigField("boolean", "HAS_TMDB_TOKEN", "${escapedTmdbToken.isNotBlank()}")
+        // Optional source catalog endpoint, set as Gradle property MOVIEWORLD_SOURCES_URL
+        val sourcesUrl = providers.gradleProperty("MOVIEWORLD_SOURCES_URL").orNull ?: ""
+        buildConfigField("String", "DOWNLOAD_SOURCES_URL", "\"${sourcesUrl.trim().replace("\"", "")}\"")
     }
 
     buildFeatures {
@@ -48,5 +51,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

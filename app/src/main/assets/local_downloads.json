@@ -1,0 +1,13 @@
+{
+  "_help": "Add only files you own or are allowed to distribute. https links only. type is movie or tv.",
+  "_example": {
+    "tmdbId": 12345,
+    "type": "movie",
+    "title": "My Own Film",
+    "year": "2026",
+    "language": "ur",
+    "poster": "https://example.com/poster.jpg",
+    "sources": { "480p": "https://example.com/film-480.mp4", "720p": "", "1080p": "" }
+  },
+  "items": []
+}

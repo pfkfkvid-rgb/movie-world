@@ -1,7 +1,11 @@
 package com.pfkfkvid.movieworld
 
 import android.util.Log
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,21 +27,98 @@ object TmdbRepository {
         .retryOnConnectionFailure(true)
         .build()
 
-    suspend fun fetchTrending(): FetchResult =
-        requestMovies("$BASE_URL/trending/movie/week?language=en-US", "trending")
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, Movie>()
 
-    suspend fun fetchPopular(): FetchResult =
-        requestMovies("$BASE_URL/movie/popular?language=en-US&page=1", "popular")
+    suspend fun fetchTrending(type: TypeFilter, lang: LangFilter?): FetchResult =
+        browse(type, lang, "trending/movie/week?", "trending/tv/week?", "trending")
 
-    suspend fun searchMovies(term: String): FetchResult {
-        val encoded = URLEncoder.encode(term.trim(), "UTF-8")
-        return requestMovies(
-            "$BASE_URL/search/movie?query=$encoded&include_adult=false&language=en-US&page=1",
-            "search"
+    suspend fun fetchPopular(type: TypeFilter, lang: LangFilter?): FetchResult =
+        browse(type, lang, "movie/popular?page=1&", "tv/popular?page=1&", "popular")
+
+    private suspend fun browse(
+        type: TypeFilter,
+        lang: LangFilter?,
+        moviePath: String,
+        tvPath: String,
+        label: String
+    ): FetchResult = coroutineScope {
+        // Trending/popular cannot filter by language, so a language chip uses discover.
+        val movie = if (lang == null) moviePath else
+            "discover/movie?sort_by=popularity.desc&with_original_language=${lang.code}&include_adult=false&"
+        val tv = if (lang == null) tvPath else
+            "discover/tv?sort_by=popularity.desc&with_genres=18&with_original_language=${lang.code}&"
+        val jobs = mutableListOf<Deferred<FetchResult>>()
+        if (type != TypeFilter.DRAMAS) {
+            jobs += async { requestMovies("$BASE_URL/${movie}language=en-US", label, MediaType.MOVIE) }
+        }
+        if (type != TypeFilter.MOVIES) {
+            jobs += async { requestMovies("$BASE_URL/${tv}language=en-US", label, MediaType.TV) }
+        }
+        merge(jobs.awaitAll())
+    }
+
+    private fun merge(results: List<FetchResult>): FetchResult {
+        val ok = results.filterIsInstance<FetchResult.Success>()
+        if (ok.isEmpty()) return results.first()
+        // Interleave movies and dramas so both are visible at the top.
+        val longest = ok.maxOf { it.movies.size }
+        val mixed = (0 until longest).flatMap { i -> ok.mapNotNull { it.movies.getOrNull(i) } }
+        return FetchResult.Success(mixed.distinctBy { it.key })
+    }
+
+    private suspend fun searchOnce(term: String): FetchResult = coroutineScope {
+        val encoded = URLEncoder.encode(term, "UTF-8")
+        val query = "query=$encoded&include_adult=false&language=en-US&page=1"
+        merge(
+            listOf(
+                async { requestMovies("$BASE_URL/search/movie?$query", "search", MediaType.MOVIE) },
+                async { requestMovies("$BASE_URL/search/tv?$query", "search", MediaType.TV) }
+            ).awaitAll()
         )
     }
 
-    private suspend fun requestMovies(url: String, label: String): FetchResult =
+    fun passes(movie: Movie, type: TypeFilter, lang: LangFilter?): Boolean =
+        (type == TypeFilter.ALL ||
+            (type == TypeFilter.MOVIES && movie.mediaType == MediaType.MOVIE) ||
+            (type == TypeFilter.DRAMAS && movie.mediaType == MediaType.TV)) &&
+            (lang == null || movie.language == lang.code)
+
+    /** Typo-tolerant search: direct results, then variant queries and already-seen titles ranked by edit distance. */
+    suspend fun searchMovies(term: String, type: TypeFilter, lang: LangFilter?): FetchResult {
+        val query = term.trim()
+        val first = searchOnce(query)
+        if (first !is FetchResult.Success) return first
+
+        val wanted = Fuzzy.normalize(query)
+        val exact = first.movies.any { Fuzzy.normalize(it.title) == wanted }
+        val pool = LinkedHashMap<String, Movie>()
+        first.movies.forEach { pool[it.key] = it }
+        if (!exact) {
+            coroutineScope {
+                Fuzzy.queryVariants(query).map { async { searchOnce(it) } }.awaitAll()
+            }.filterIsInstance<FetchResult.Success>()
+                .forEach { result -> result.movies.forEach { pool.putIfAbsent(it.key, it) } }
+            seen.values.forEach { pool.putIfAbsent(it.key, it) }
+            SourceResolver.catalog().forEach { pool.putIfAbsent(it.key, it) }
+        }
+
+        val directKeys = first.movies.map { it.key }.toSet()
+        val filtered = pool.values
+            .filter { passes(it, type, lang) }
+            .filter { it.key in directKeys || Fuzzy.matches(query, it.title) }
+        val ranked = filtered.sortedBy { Fuzzy.titleDistance(query, it.title) }
+        val suggestion = if (exact) null else ranked.firstOrNull {
+            Fuzzy.titleDistance(query, it.title) in 1..Fuzzy.allowedTypos(query)
+        }?.title
+        return FetchResult.Success(ranked, suggestion)
+    }
+
+    private fun isDrama(item: JSONObject): Boolean {
+        val genres = item.optJSONArray("genre_ids") ?: return false
+        return (0 until genres.length()).any { genres.optInt(it) == 18 }
+    }
+
+    private suspend fun requestMovies(url: String, label: String, type: MediaType): FetchResult =
         withContext(Dispatchers.IO) {
             val token = BuildConfig.TMDB_TOKEN.trim()
             if (token.isBlank()) {
@@ -75,12 +156,19 @@ object TmdbRepository {
                     val movies = ArrayList<Movie>(array.length())
                     for (i in 0 until array.length()) {
                         val item = array.getJSONObject(i)
-                        val title = item.optString("title", "Untitled")
+                        val title = item.optString(if (type == MediaType.TV) "name" else "title", "Untitled")
                         val posterPath = item.optString("poster_path")
-                        val legalMatch = LegalMoviesCatalog.findMatchByTitle(title)
+                        // Trending/popular TV includes talk shows etc.; keep drama serials only.
+                        if (type == MediaType.TV && !isDrama(item)) continue
+                        val id = item.optInt("id")
+                        val year = item.optString(if (type == MediaType.TV) "first_air_date" else "release_date")
+                            .take(4).ifBlank { "—" }
+                        val legalMatch = if (type == MediaType.MOVIE) {
+                            LegalMoviesCatalog.findMatch(id, title, year)
+                        } else null
                         movies.add(
                             Movie(
-                                id = item.optInt("id"),
+                                id = id,
                                 title = title,
                                 overview = item.optString("overview")
                                     .ifBlank { "Is movie ki description available nahi hai." },
@@ -89,15 +177,17 @@ object TmdbRepository {
                                 } else {
                                     legalMatch?.poster.orEmpty()
                                 },
-                                year = item.optString("release_date").take(4).ifBlank { "—" },
+                                year = year,
                                 rating = item.optDouble("vote_average", 0.0),
                                 isLegalSample = legalMatch != null,
                                 licenseNote = legalMatch?.licenseNote,
-                                downloadOptions = legalMatch?.downloadOptions
-                                    ?: LegalMoviesCatalog.defaultUnavailableOptions
+                                downloadOptions = SourceResolver.localSources(id, type, title, year),
+                                mediaType = type,
+                                language = item.optString("original_language")
                             )
                         )
                     }
+                    movies.forEach { seen[it.key] = it }
                     Log.d(TAG, "TMDB $label loaded ${movies.size} movies")
                     FetchResult.Success(movies)
                 }

@@ -1,16 +1,12 @@
 package com.pfkfkvid.movieworld
 
 import android.Manifest
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,6 +15,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -46,6 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -76,6 +79,8 @@ private val MovieWorldColors = darkColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SourceResolver.init(applicationContext)
+        Downloads.init(applicationContext)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0B0D14")),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0B0D14"))
@@ -107,56 +112,33 @@ fun MovieWorldApp() {
 
     var selectedMovie by remember { mutableStateOf<Movie?>(null) }
     var showQualitySheet by remember { mutableStateOf(false) }
-    var downloadingOptionKey by remember { mutableStateOf<String?>(null) }
     var sheetMessage by remember { mutableStateOf<String?>(null) }
     var sheetMessageIsError by remember { mutableStateOf(false) }
+    var resolving by remember { mutableStateOf(false) }
 
-    val activeDownloadIds = remember { mutableStateListOf<Long>() }
+    var typeFilter by remember { mutableStateOf(TypeFilter.ALL) }
+    var langFilter by remember { mutableStateOf<LangFilter?>(null) }
+    var downloadableOnly by remember { mutableStateOf(false) }
+    var suggestion by remember { mutableStateOf<String?>(null) }
+    var showDownloads by remember { mutableStateOf(false) }
+    var watchlist by remember { mutableStateOf(Watchlist.titles(context)) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
     var pendingDownloadPair by remember { mutableStateOf<Pair<Movie, DownloadOption>?>(null) }
 
     fun executeDownload(movie: Movie, option: DownloadOption) {
-        val key = "${movie.id}_${option.quality}"
-        downloadingOptionKey = key
-        sheetMessage = null
+        val url = option.url ?: return
+        val title = listOfNotNull(movie.title, option.episodeLabel).joinToString(" - ")
+        val added = Downloads.add(title, option.quality, url)
+        selectedMovie = null
+        showQualitySheet = false
         scope.launch {
-            val result = DownloadHelper.startDownload(context, movie, option)
-            downloadingOptionKey = null
-            when (result) {
-                is DownloadStartResult.Enqueued -> {
-                    activeDownloadIds.add(result.downloadId)
-                    sheetMessage = null
-                    selectedMovie = null
-                    showQualitySheet = false
-                    snackbarHostState.showSnackbar(
-                        "Download shuru ho gaya: ${result.fileName} (Downloads folder)",
-                        duration = SnackbarDuration.Long
-                    )
-                }
-                is DownloadStartResult.Unavailable -> {
-                    sheetMessageIsError = false
-                    sheetMessage = result.message
-                }
-                is DownloadStartResult.Failed -> {
-                    sheetMessageIsError = true
-                    sheetMessage = result.message
-                }
-            }
+            snackbarHostState.showSnackbar(
+                if (added) "Download added: $title (${option.quality})" else "This file is already in Downloads"
+            )
         }
     }
 
-    val storagePermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val pending = pendingDownloadPair
-        pendingDownloadPair = null
-        if (granted && pending != null) {
-            executeDownload(pending.first, pending.second)
-        } else {
-            sheetMessageIsError = true
-            sheetMessage = "File save karne ke liye storage permission zaroori hai."
-        }
-    }
-
+    // Downloads live in app storage or MediaStore, so only the notification permission is needed.
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
@@ -168,24 +150,6 @@ fun MovieWorldApp() {
     }
 
     fun requestAndStartDownload(movie: Movie, option: DownloadOption) {
-        if (option.url.isNullOrBlank()) {
-            sheetMessageIsError = false
-            sheetMessage = "Is movie ki downloadable file available nahi hai. (TMDB sirf movie details aur posters deta hai, movie files nahi.)"
-            return
-        }
-
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                pendingDownloadPair = movie to option
-                storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                return
-            }
-        }
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -197,31 +161,7 @@ fun MovieWorldApp() {
                 return
             }
         }
-
         executeDownload(movie, option)
-    }
-
-    // Listen for Android DownloadManager completion / failure broadcasts
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
-                if (id != -1L && activeDownloadIds.contains(id)) {
-                    activeDownloadIds.remove(id)
-                    val message = DownloadHelper.getStatusMessage(context, id)
-                    if (!message.isNullOrBlank()) {
-                        scope.launch {
-                            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
-                        }
-                    }
-                }
-            }
-        }
-        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-        }
     }
 
     fun applyResult(result: FetchResult) {
@@ -229,6 +169,7 @@ fun MovieWorldApp() {
         when (result) {
             is FetchResult.Success -> {
                 movies = result.movies
+                suggestion = result.suggestion
                 errorMessage = if (result.movies.isEmpty()) "Koi movie nahi mili. Dusra naam try karein." else null
                 isMissingToken = false
             }
@@ -256,21 +197,26 @@ fun MovieWorldApp() {
     }
 
     fun loadTab(tab: HomeTab) {
+        loadJob?.cancel()
         activeTab = tab
         activeSearchTerm = null
         errorMessage = null
+        suggestion = null
         isMissingToken = false
         if (tab == HomeTab.LEGAL) {
             loading = false
             movies = LegalMoviesCatalog.movies
+                .map { it.copy(downloadOptions = it.downloadOptions.filter { o -> o.url != null }) }
+                .filter { TmdbRepository.passes(it, typeFilter, langFilter) }
+            if (movies.isEmpty()) errorMessage = "Is filter mein koi movie nahi."
             return
         }
         loading = true
-        scope.launch {
-            val result = when (tab) {
-                HomeTab.TRENDING -> TmdbRepository.fetchTrending()
-                HomeTab.POPULAR -> TmdbRepository.fetchPopular()
-                HomeTab.LEGAL -> FetchResult.Success(LegalMoviesCatalog.movies)
+        loadJob = scope.launch {
+            val result = if (tab == HomeTab.POPULAR) {
+                TmdbRepository.fetchPopular(typeFilter, langFilter)
+            } else {
+                TmdbRepository.fetchTrending(typeFilter, langFilter)
             }
             applyResult(result)
         }
@@ -283,14 +229,73 @@ fun MovieWorldApp() {
             return
         }
         focusManager.clearFocus()
+        loadJob?.cancel()
         activeSearchTerm = term
         loading = true
         errorMessage = null
+        suggestion = null
         isMissingToken = false
-        scope.launch {
-            val result = TmdbRepository.searchMovies(term)
-            applyResult(result)
+        loadJob = scope.launch {
+            applyResult(TmdbRepository.searchMovies(term, typeFilter, langFilter))
         }
+    }
+
+    fun reload() {
+        if (activeSearchTerm != null) runSearch() else loadTab(activeTab)
+    }
+
+    fun openMovie(movie: Movie) {
+        selectedMovie = movie
+        showQualitySheet = false
+        sheetMessage = null
+    }
+
+    // Ask the configured source catalog when a title is opened.
+    LaunchedEffect(selectedMovie?.key) {
+        val movie = selectedMovie ?: return@LaunchedEffect
+        if (movie.hasDownloadableFile) {
+            resolving = false
+            return@LaunchedEffect
+        }
+        resolving = true
+        when (val result = SourceResolver.resolveDownloadSources(movie.id, movie.mediaType, movie.title, movie.year)) {
+            is SourceResult.Found -> selectedMovie = movie.copy(downloadOptions = result.options)
+            SourceResult.Missing -> Unit
+            is SourceResult.AuthError -> {
+                sheetMessageIsError = true
+                sheetMessage = "Source server refused access (HTTP ${result.code})."
+            }
+            is SourceResult.Error -> {
+                sheetMessageIsError = true
+                sheetMessage = result.message
+            }
+        }
+        resolving = false
+    }
+
+    // "Downloadable Only": check the current list, and add catalog titles that match the filters.
+    var visibleMovies by remember { mutableStateOf<List<Movie>>(emptyList()) }
+    LaunchedEffect(movies, downloadableOnly) {
+        if (!downloadableOnly) {
+            visibleMovies = movies
+            return@LaunchedEffect
+        }
+        val checked = coroutineScope {
+            movies.map { movie ->
+                async {
+                    if (movie.hasDownloadableFile) movie else {
+                        val r = SourceResolver.resolveDownloadSources(movie.id, movie.mediaType, movie.title, movie.year)
+                        if (r is SourceResult.Found) movie.copy(downloadOptions = r.options) else null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        val term = activeSearchTerm
+        val extra = (SourceResolver.catalog() + LegalMoviesCatalog.movies)
+            .filter { TmdbRepository.passes(it, typeFilter, langFilter) }
+            .filter { term == null || Fuzzy.matches(term, it.title) }
+            .filter { extra -> checked.none { it.title == extra.title && it.year == extra.year } }
+        visibleMovies = (checked + extra).distinctBy { it.key }
     }
 
     LaunchedEffect(Unit) {
@@ -310,6 +315,14 @@ fun MovieWorldApp() {
             }
         }
     ) { innerPadding ->
+        if (showDownloads) {
+            BackHandler { showDownloads = false }
+            DownloadsScreen(Modifier.fillMaxSize().background(BgDeep).padding(innerPadding)) {
+                showDownloads = false
+                watchlist = Watchlist.titles(context)
+            }
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -372,7 +385,9 @@ fun MovieWorldApp() {
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            TextButton(onClick = { showDownloads = true }, modifier = Modifier.align(Alignment.End)) {
+                Text("Downloads & Settings")
+            }
 
             // Top Search Bar
             Row(
@@ -468,7 +483,45 @@ fun MovieWorldApp() {
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            // Type, language and availability filters
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = typeFilter == TypeFilter.ALL && langFilter == null,
+                    onClick = { typeFilter = TypeFilter.ALL; langFilter = null; reload() },
+                    label = { Text(TypeFilter.ALL.label) }
+                )
+                listOf(TypeFilter.MOVIES, TypeFilter.DRAMAS).forEach { type ->
+                    FilterChip(
+                        selected = typeFilter == type,
+                        onClick = { typeFilter = if (typeFilter == type) TypeFilter.ALL else type; reload() },
+                        label = { Text(type.label) }
+                    )
+                }
+                LangFilter.entries.forEach { lang ->
+                    FilterChip(
+                        selected = langFilter == lang,
+                        onClick = { langFilter = if (langFilter == lang) null else lang; reload() },
+                        label = { Text(lang.label) }
+                    )
+                }
+                FilterChip(
+                    selected = downloadableOnly,
+                    onClick = { downloadableOnly = !downloadableOnly },
+                    label = { Text("Downloadable Only") }
+                )
+            }
+
+            suggestion?.let { title ->
+                SuggestionChip(
+                    onClick = { searchQuery = title; runSearch() },
+                    label = { Text("Did you mean: $title?") }
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
 
             // Section Title
             val sectionTitle = when {
@@ -491,9 +544,9 @@ fun MovieWorldApp() {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (!loading && movies.isNotEmpty()) {
+                if (!loading && visibleMovies.isNotEmpty()) {
                     Text(
-                        text = "${movies.size} movies",
+                        text = "${visibleMovies.size} titles",
                         color = TextMuted,
                         fontSize = 12.sp
                     )
@@ -519,7 +572,7 @@ fun MovieWorldApp() {
                     }
                 }
 
-                errorMessage != null && movies.isEmpty() -> {
+                errorMessage != null && visibleMovies.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -586,14 +639,10 @@ fun MovieWorldApp() {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(bottom = 20.dp)
                     ) {
-                        items(movies, key = { it.id }) { movie ->
+                        items(visibleMovies, key = { it.key }) { movie ->
                             MoviePosterCard(
                                 movie = movie,
-                                onClick = {
-                                    selectedMovie = movie
-                                    showQualitySheet = false
-                                    sheetMessage = null
-                                }
+                                onClick = { openMovie(movie) }
                             )
                         }
                     }
@@ -619,6 +668,7 @@ fun MovieWorldApp() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp)
             ) {
@@ -715,18 +765,25 @@ fun MovieWorldApp() {
 
                 Spacer(Modifier.height(18.dp))
 
-                if (!showQualitySheet) {
-                    // Clean Details View: ONLY the Download button (no URL input, no Play button)
-                    Button(
-                        onClick = {
-                            showQualitySheet = true
-                            sheetMessage = if (!movie.hasDownloadableFile) {
-                                "Is movie ki legal downloadable file available nahi hai. (TMDB sirf movie info aur posters deta hai.)"
-                            } else {
-                                null
+                if (resolving) {
+                    LinearProgressIndicator(color = AccentCrimson, modifier = Modifier.fillMaxWidth())
+                } else if (!movie.hasDownloadableFile) {
+                    Surface(
+                        color = SurfaceElevated,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("Watchlist / Info Only", color = TextPrimary, fontWeight = FontWeight.Bold)
+                            Text("No download source is configured for this title.", color = TextMuted, fontSize = 12.sp)
+                            TextButton(onClick = { watchlist = Watchlist.toggle(context, movie.title) }) {
+                                Text(if (movie.title in watchlist) "Remove from Watchlist" else "Add to Watchlist")
                             }
-                            sheetMessageIsError = false
-                        },
+                        }
+                    }
+                } else if (!showQualitySheet) {
+                    Button(
+                        onClick = { showQualitySheet = true },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -750,7 +807,6 @@ fun MovieWorldApp() {
                         )
                     }
                 } else {
-                    // Quality / Size Selection View
                     Text(
                         text = "Select Quality",
                         color = TextPrimary,
@@ -759,134 +815,49 @@ fun MovieWorldApp() {
                     )
                     Spacer(Modifier.height(10.dp))
 
-                    movie.downloadOptions.forEach { option ->
-                        val available = !option.url.isNullOrBlank()
-                        val key = "${movie.id}_${option.quality}"
-                        val busy = downloadingOptionKey == key
-
+                    movie.downloadOptions.filter { !it.url.isNullOrBlank() }.forEach { option ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = SurfaceElevated,
-                            border = BorderStroke(
-                                1.dp,
-                                if (available) BorderSubtle else BorderSubtle.copy(alpha = 0.4f)
-                            ),
+                            border = BorderStroke(1.dp, BorderSubtle),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
-                                .clickable(enabled = !busy && downloadingOptionKey == null) {
-                                    requestAndStartDownload(movie, option)
-                                }
+                                .clickable { requestAndStartDownload(movie, option) }
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    color = if (available) AccentCrimson.copy(alpha = 0.18f) else BorderSubtle.copy(alpha = 0.5f),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text(
-                                        text = option.quality,
-                                        color = if (available) AccentCrimson else TextMuted,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
+                                Text(option.quality, color = AccentCrimson, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = option.resolution,
-                                        color = if (available) TextPrimary else TextMuted,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = option.sizeLabel,
-                                        color = TextMuted,
-                                        fontSize = 12.sp
-                                    )
+                                    Text(option.episodeLabel ?: option.resolution, color = TextPrimary, fontSize = 14.sp)
+                                    if (option.sizeLabel.isNotBlank()) {
+                                        Text(option.sizeLabel, color = TextMuted, fontSize = 12.sp)
+                                    }
                                 }
-                                if (busy) {
-                                    CircularProgressIndicator(
-                                        color = AccentCrimson,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                } else {
-                                    Image(
-                                        painter = painterResource(
-                                            id = if (available) R.drawable.ic_download else R.drawable.ic_info
-                                        ),
-                                        contentDescription = null,
-                                        colorFilter = ColorFilter.tint(
-                                            if (available) AccentCrimson else TextMuted
-                                        ),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    sheetMessage?.let { msg ->
-                        Spacer(Modifier.height(10.dp))
-                        Surface(
-                            color = if (sheetMessageIsError) AccentCrimson.copy(alpha = 0.14f) else SurfaceElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (sheetMessageIsError) AccentCrimson.copy(alpha = 0.45f) else AccentGold.copy(alpha = 0.4f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                                TextButton(onClick = {
+                                    PlayerActivity.open(context, option.url.orEmpty(), movie.title)
+                                }) { Text("Play") }
                                 Image(
-                                    painter = painterResource(id = R.drawable.ic_info),
-                                    contentDescription = null,
-                                    colorFilter = ColorFilter.tint(
-                                        if (sheetMessageIsError) AccentCrimson else AccentGold
-                                    ),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = msg,
-                                    color = TextPrimary,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp
+                                    painter = painterResource(id = R.drawable.ic_download),
+                                    contentDescription = "Download",
+                                    colorFilter = ColorFilter.tint(AccentCrimson),
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
+                }
 
-                    if (!movie.hasDownloadableFile) {
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(
-                            onClick = {
-                                selectedMovie = null
-                                showQualitySheet = false
-                                sheetMessage = null
-                                searchQuery = ""
-                                loadTab(HomeTab.LEGAL)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, AccentGreen.copy(alpha = 0.7f))
-                        ) {
-                            Text(
-                                text = "Free Legal Movies Dekhein",
-                                color = AccentGreen,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                sheetMessage?.let { msg ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = msg,
+                        color = if (sheetMessageIsError) AccentCrimson else TextPrimary,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }

@@ -4,8 +4,15 @@ data class DownloadOption(
     val quality: String,
     val resolution: String,
     val sizeLabel: String,
-    val url: String?
+    val url: String?,
+    val episodeLabel: String? = null
 )
+
+enum class MediaType(val api: String) { MOVIE("movie"), TV("tv") }
+
+enum class TypeFilter(val label: String) { ALL("All"), MOVIES("Movies"), DRAMAS("Drama Serials") }
+
+enum class LangFilter(val label: String, val code: String) { ENGLISH("English", "en"), URDU("Urdu", "ur") }
 
 data class Movie(
     val id: Int,
@@ -16,8 +23,13 @@ data class Movie(
     val rating: Double = 0.0,
     val isLegalSample: Boolean = false,
     val licenseNote: String? = null,
-    val downloadOptions: List<DownloadOption> = emptyList()
+    val downloadOptions: List<DownloadOption> = emptyList(),
+    val mediaType: MediaType = MediaType.MOVIE,
+    val language: String = "en"
 ) {
+    val key: String
+        get() = "${mediaType.api}_$id"
+
     val hasDownloadableFile: Boolean
         get() = downloadOptions.any { !it.url.isNullOrBlank() }
 }
@@ -29,7 +41,7 @@ enum class HomeTab(val label: String) {
 }
 
 sealed interface FetchResult {
-    data class Success(val movies: List<Movie>) : FetchResult
+    data class Success(val movies: List<Movie>, val suggestion: String? = null) : FetchResult
     data object MissingToken : FetchResult
     data object InvalidToken : FetchResult
     data class HttpError(val code: Int, val message: String) : FetchResult
@@ -53,19 +65,19 @@ object LegalMoviesCatalog {
             licenseNote = "Creative Commons CC BY 3.0 • Blender Foundation",
             downloadOptions = listOf(
                 DownloadOption(
-                    quality = "Low",
+                    quality = "480p",
                     resolution = "480p Trailer",
                     sizeLabel = "4.2 MB",
                     url = "https://media.w3.org/2010/05/sintel/trailer.mp4"
                 ),
                 DownloadOption(
-                    quality = "HD",
+                    quality = "720p",
                     resolution = "720p Trailer",
                     sizeLabel = "13.9 MB",
                     url = "https://media.w3.org/2010/05/sintel/trailer_hd.mp4"
                 ),
                 DownloadOption(
-                    quality = "Full HD",
+                    quality = "1080p",
                     resolution = "Full Film MP4",
                     sizeLabel = "100.5 MB",
                     url = "https://archive.org/download/Sintel/sintel-2048-surround_512kb.mp4"
@@ -83,19 +95,19 @@ object LegalMoviesCatalog {
             licenseNote = "Creative Commons CC BY 3.0 • Blender Foundation",
             downloadOptions = listOf(
                 DownloadOption(
-                    quality = "Low",
+                    quality = "480p",
                     resolution = "480p Trailer",
                     sizeLabel = "10.5 MB",
                     url = "https://media.w3.org/2010/05/bunny/trailer.mp4"
                 ),
                 DownloadOption(
-                    quality = "HD",
+                    quality = "720p",
                     resolution = "720p Full Film",
                     sizeLabel = "59.0 MB",
                     url = "https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4"
                 ),
                 DownloadOption(
-                    quality = "Full HD",
+                    quality = "1080p",
                     resolution = "1080p Full Film",
                     sizeLabel = "237.7 MB",
                     url = "https://media.w3.org/2010/05/bunny/movie.mp4"
@@ -113,19 +125,19 @@ object LegalMoviesCatalog {
             licenseNote = "Creative Commons CC BY 2.5 • Blender Foundation",
             downloadOptions = listOf(
                 DownloadOption(
-                    quality = "Low",
+                    quality = "480p",
                     resolution = "480p Full Film",
                     sizeLabel = "44.9 MB",
                     url = "https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4"
                 ),
                 DownloadOption(
-                    quality = "HD",
+                    quality = "720p",
                     resolution = "720p Full Film",
                     sizeLabel = "45.1 MB",
                     url = "https://archive.org/download/ElephantsDream/ed_hd_512kb.mp4"
                 ),
                 DownloadOption(
-                    quality = "Full HD",
+                    quality = "1080p",
                     resolution = "1080p",
                     sizeLabel = "Unavailable",
                     url = null
@@ -134,14 +146,8 @@ object LegalMoviesCatalog {
         )
     )
 
-    val defaultUnavailableOptions: List<DownloadOption> = listOf(
-        DownloadOption(quality = "Low", resolution = "480p", sizeLabel = "Not available", url = null),
-        DownloadOption(quality = "HD", resolution = "720p", sizeLabel = "Not available", url = null),
-        DownloadOption(quality = "Full HD", resolution = "1080p", sizeLabel = "Not available", url = null)
-    )
-
-    fun findMatchByTitle(title: String): Movie? {
+    fun findMatch(id: Int, title: String, year: String): Movie? {
         val normalized = title.trim().lowercase()
-        return movies.firstOrNull { it.title.lowercase() == normalized }
+        return movies.firstOrNull { it.id == id || (it.title.lowercase() == normalized && it.year == year) }
     }
 }
