@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private val BgDeep = Color(0xFF0B0D14)
 private val SurfaceCard = Color(0xFF151925)
@@ -69,11 +70,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MovieWorldApp() {
     val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
     var series by remember { mutableStateOf(false) }
-    var section by remember { mutableStateOf(Section.URDU) }
+    var language by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
-    var term by remember { mutableStateOf<String?>(null) }
-    var showDownloads by remember { mutableStateOf(false) }
 
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -81,59 +82,42 @@ fun MovieWorldApp() {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
-    fun search() {
-        focus.clearFocus()
-        term = query.trim().ifEmpty { null }
-    }
-
-    Scaffold(containerColor = BgDeep) { padding ->
-        val page = Modifier.fillMaxSize().background(BgDeep).padding(padding)
-        if (showDownloads) {
-            BackHandler { showDownloads = false }
-            DownloadsScreen(page) { showDownloads = false }
-            return@Scaffold
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = drawer.isOpen,
+        drawerContent = {
+            ModalDrawerSheet(drawerContainerColor = BgDeep) {
+                DownloadsScreen(Modifier.fillMaxSize()) { scope.launch { drawer.close() } }
+            }
         }
-        Column(page.padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("MOVIE WORLD", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black,
-                    modifier = Modifier.weight(1f))
-                TextButton(onClick = { showDownloads = true }) { Text("Downloads") }
-            }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it; if (it.isEmpty()) term = null },
-                singleLine = true,
-                placeholder = { Text("Search", color = TextMuted) },
-                trailingIcon = { TextButton(onClick = { search() }) { Text("Go") } },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { search() }),
-                modifier = Modifier.fillMaxWidth()
-            )
-            TabRow(selectedTabIndex = if (series) 1 else 0, containerColor = BgDeep) {
-                Tab(selected = !series, onClick = { series = false }, text = { Text("Movies") })
-                Tab(selected = series, onClick = {
-                    series = true
-                    if (section != Section.ENGLISH) section = Section.URDU
-                }, text = { Text("Series") })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Section.entries.filter { !series || it.language != null }.forEach {
-                    FilterChip(selected = section == it, onClick = { section = it }, label = { Text(it.label) })
+    ) {
+        Scaffold(containerColor = BgDeep) { padding ->
+            Column(Modifier.fillMaxSize().background(BgDeep).padding(padding).padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { scope.launch { drawer.open() } }) { Text("Downloads") }
+                    Text("MOVIE WORLD", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Black)
                 }
-            }
-            val heading = if (series) "${section.label} Language Series" else when (section) {
-                Section.URDU, Section.ENGLISH -> "${section.label} Language Movies"
-                else -> "Free ${section.label}"
-            }
-            Text(heading, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 8.dp))
-            if (series) {
-                SeriesBrowser(Modifier.weight(1f), section.language ?: "ur", term) { query = it; term = it }
-            } else if (section.language != null) {
-                MovieBrowser(Modifier.weight(1f), section.language!!, term) { query = it; term = it }
-            } else {
-                FreePage(Modifier.weight(1f), term, cartoons = section == Section.CARTOONS)
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Search", color = TextMuted) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TabRow(selectedTabIndex = if (series) 1 else 0, containerColor = BgDeep) {
+                    Tab(selected = !series, onClick = { series = false }, text = { Text("Movies") })
+                    Tab(selected = series, onClick = { series = true }, text = { Text("Series") })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(null to "All", "ur" to "Urdu", "en" to "English").forEach { (code, label) ->
+                        FilterChip(selected = language == code, onClick = { language = code }, label = { Text(label) })
+                    }
+                }
+                CatalogList(Modifier.weight(1f), series, language, query.trim())
             }
         }
     }

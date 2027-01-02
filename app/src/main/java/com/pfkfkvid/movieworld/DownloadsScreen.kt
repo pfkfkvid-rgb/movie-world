@@ -50,6 +50,9 @@ private fun DownloadRow(item: DownloadItem) {
                 val percent = if (item.total > 0) "${(fraction * 100).toInt()}% · " else ""
                 val speed = if (item.status == DownloadStatus.ACTIVE) " · ${formatBytes(item.speed)}/s" else ""
                 Text("$percent${formatBytes(item.downloaded)} / ${formatBytes(item.total)}$speed", fontSize = 12.sp)
+                if (item.total > 0) {
+                    Text("Remaining: ${formatBytes((item.total - item.downloaded).coerceAtLeast(0))}", fontSize = 12.sp)
+                }
             } else {
                 Text(formatBytes(item.total), fontSize = 12.sp)
             }

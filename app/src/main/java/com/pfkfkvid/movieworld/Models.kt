@@ -8,10 +8,6 @@ data class DownloadOption(
     val episodeLabel: String? = null
 )
 
-enum class Section(val label: String, val language: String?) {
-    URDU("Urdu", "ur"), ENGLISH("English", "en"), CARTOONS("Cartoons", null), DOWNLOADS("Downloadable", null)
-}
-
 enum class MediaType(val api: String) { MOVIE("movie"), TV("tv") }
 
 enum class TypeFilter(val label: String) { ALL("All"), MOVIES("Movies"), DRAMAS("Drama Serials") }
@@ -155,4 +151,12 @@ object LegalMoviesCatalog {
         val normalized = title.trim().lowercase()
         return movies.firstOrNull { it.id == id || (it.title.lowercase() == normalized && it.year == year) }
     }
+}
+
+fun languageLabel(code: String): String = when (code) {
+    "ur" -> "Urdu (Urdu Language)"
+    "dual" -> "Urdu + English (Dual Audio)"
+    "en" -> "English"
+    "none" -> "No dialogue"
+    else -> "Language not set"
 }
